@@ -1,132 +1,99 @@
-import { useEffect, useState } from "react";
-import { collection, onSnapshot } from "firebase/firestore";
-import { db } from "../../firebase/config.js"; // AJUSTA: ruta donde exportas tu instancia de Firestore
-import "./MenuDisponible.css";
+import { useCallback, useState } from "react";
+import { collection, addDoc, serverTimestamp } from "firebase/firestore";
+import { db } from "../../firebase/config.js";
+import MenuDisponible from "../MenuDisponible/MenuDisponible";
+import "./OrdenPedido.css";
 
-// AJUSTA: nombre exacto de la colección donde Menú del día guarda los platos
-const COLECCION_MENU = "menu_dia";
-
-const formatearPrecio = (valor) =>
-  Number(valor).toLocaleString("es-CO", {
-    style: "currency",
-    currency: "COP",
-    maximumFractionDigits: 0,
-  });
+// AJUSTA: nombre exacto de tu colección de pedidos en Firebase
+const COLECCION_PEDIDOS = "pedidos";
 
 /**
- * MenuDisponible
- *  - Lee los platos que ya existen en el menú del día (Firebase).
- *  - Permite seleccionarlos: cada clic en "Agregar" suma 1 a ese plato.
- *  - Muestra la selección con cantidades, subtotales y el total.
- *
- * Prop opcional:
- *  - onCambiarOrden(orden, total): se llama cada vez que cambia la selección,
- *    para que OrdenarPedido (u otro componente) reciba los platos elegidos.
- *    orden = [{ platoId, nombre, precio, cantidad }]
+ * OrdenarPedido
+ *  - Muestra MenuDisponible, donde se seleccionan los platos y se ve el total.
+ *  - Recibe la selección por onCambiarOrden.
+ *  - Al confirmar, guarda el pedido en la colección de pedidos.
  */
-export default function MenuDisponible({ onCambiarOrden }) {
-  const [platos, setPlatos] = useState([]);
+export default function OrdenarPedido() {
+  const [cliente, setCliente] = useState("");
   const [orden, setOrden] = useState([]);
-  const [cargando, setCargando] = useState(true);
+  const [total, setTotal] = useState(0);
+  const [guardando, setGuardando] = useState(false);
+  const [mensaje, setMensaje] = useState("");
+  // Al cambiar esta clave, MenuDisponible se reinicia (selección vacía)
+  const [claveMenu, setClaveMenu] = useState(0);
 
-  // 1. Leer el menú existente desde Firebase
-  useEffect(() => {
-    const cancelar = onSnapshot(collection(db, COLECCION_MENU), (snapshot) => {
-      setPlatos(snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
-      setCargando(false);
-    });
-    return () => cancelar();
+  // Recibe lo que el usuario va seleccionando en MenuDisponible
+  const actualizarOrden = useCallback((nuevaOrden, nuevoTotal) => {
+    setOrden(nuevaOrden);
+    setTotal(nuevoTotal);
+    if (nuevaOrden.length > 0) setMensaje("");
   }, []);
 
-  // 2. Total: precio × cantidad de cada plato, sumado
-  const total = orden.reduce(
-    (suma, item) => suma + item.precio * item.cantidad,
-    0
-  );
+  const confirmarPedido = async () => {
+    if (cliente.trim() === "") {
+      setMensaje("Escribe el nombre del cliente.");
+      return;
+    }
+    if (orden.length === 0) {
+      setMensaje("Selecciona al menos un plato antes de confirmar.");
+      return;
+    }
 
-  // 3. Avisar al padre cada vez que cambia la selección
-  useEffect(() => {
-    if (onCambiarOrden) onCambiarOrden(orden, total);
-  }, [orden, total, onCambiarOrden]);
+    setGuardando(true);
 
-  // 4. Seleccionar un plato: si ya está, sube la cantidad; si no, lo agrega
-  const seleccionarPlato = (plato) => {
-    setOrden((prev) => {
-      const existe = prev.find((item) => item.platoId === plato.id);
-      if (existe) {
-        return prev.map((item) =>
-          item.platoId === plato.id
-            ? { ...item, cantidad: item.cantidad + 1 }
-            : item
-        );
-      }
-      return [
-        ...prev,
-        {
-          platoId: plato.id,
-          nombre: plato.nombre,
-          precio: Number(plato.precio),
-          cantidad: 1,
-        },
-      ];
+    const items = [];
+    orden.forEach((item) => {
+      items.push({
+        platoId: item.platoId,
+        nombre: item.nombre,
+        precio: item.precio,
+        cantidad: item.cantidad,
+        subtotal: item.precio * item.cantidad,
+      });
     });
+
+    await addDoc(collection(db, COLECCION_PEDIDOS), {
+      cliente: cliente.trim(),
+      items,
+      total,
+      fecha: serverTimestamp(),
+      estado: "pendiente",
+    });
+
+    setGuardando(false);
+    setMensaje("¡Pedido guardado!");
+    setCliente("");
+    setClaveMenu((c) => c + 1); // limpia la selección para un pedido nuevo
   };
 
-  // Cuántas veces se ha elegido un plato (para mostrarlo junto al botón)
-  const cantidadDe = (platoId) =>
-    orden.find((item) => item.platoId === platoId)?.cantidad || 0;
-
-  if (cargando) return <p>Cargando menú...</p>;
-  if (platos.length === 0) return <p>No hay platos disponibles hoy.</p>;
-
   return (
-    <div className="menu-disponible">
-      <h2>Menú disponible</h2>
+    <div className="ordenar-pedido">
+      <h1>Ordenar pedido</h1>
 
-      <ul className="menu-lista">
-        {platos.map((plato) => (
-          <li key={plato.id} className="menu-item">
-            <span>
-              <strong>{plato.nombre}</strong> — {formatearPrecio(plato.precio)}
-            </span>
-            <span>
-              {cantidadDe(plato.id) > 0 && (
-                <span className="menu-cantidad">
-                  ×{cantidadDe(plato.id)}
-                </span>
-              )}
-              <button
-                type="button"
-                className="menu-boton"
-                onClick={() => seleccionarPlato(plato)}
-              >
-                Agregar
-              </button>
-            </span>
-          </li>
-        ))}
-      </ul>
+      <label className="pedido-label" htmlFor="cliente">
+        Nombre del cliente
+      </label>
+      <input
+        id="cliente"
+        type="text"
+        className="pedido-input"
+        placeholder="Ej: Juan Pérez"
+        value={cliente}
+        onChange={(e) => setCliente(e.target.value)}
+      />
 
-      <h3>Seleccionados</h3>
-      {orden.length === 0 ? (
-        <p>Todavía no has seleccionado platos.</p>
-      ) : (
-        <>
-          <ul className="seleccion-lista">
-            {orden.map((item) => (
-              <li key={item.platoId} className="seleccion-item">
-                <span>
-                  {item.nombre} ×{item.cantidad}
-                </span>
-                <span>{formatearPrecio(item.precio * item.cantidad)}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="seleccion-total">
-            <strong>Total: {formatearPrecio(total)}</strong>
-          </p>
-        </>
-      )}
+      <MenuDisponible key={claveMenu} onCambiarOrden={actualizarOrden} />
+
+      <button
+        type="button"
+        className="pedido-boton"
+        onClick={confirmarPedido}
+        disabled={guardando || orden.length === 0 || cliente.trim() === ""}
+      >
+        {guardando ? "Guardando..." : "Confirmar pedido"}
+      </button>
+
+      {mensaje && <p className="pedido-mensaje">{mensaje}</p>}
     </div>
   );
 }

@@ -34,3 +34,18 @@
   margin-top: 12px;
   font-weight: bold;
 }
+.pedido-label {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: bold;
+}
+
+.pedido-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  margin-bottom: 16px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-size: 1em;
+}

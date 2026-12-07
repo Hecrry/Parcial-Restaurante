@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { collection, onSnapshot } from "firebase/firestore";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "../../firebase/config.js"; // AJUSTA: ruta donde exportas tu instancia de Firestore
 import "./MenuDisponible.css";
 
@@ -20,7 +20,14 @@ export default function MenuDisponible({ onCambiarOrden }) {
 
   // 1. Leer el menú existente desde Firebase
   useEffect(() => {
-    const cancelar = onSnapshot(collection(db, COLECCION_MENU), (snapshot) => {
+    // Solo los platos marcados como disponibles
+    // AJUSTA: si tu campo no se llama "disponible", cámbialo aquí
+    const consulta = query(
+      collection(db, COLECCION_MENU),
+      where("disponible", "==", true)
+    );
+
+    const cancelar = onSnapshot(consulta, (snapshot) => {
       setPlatos(snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
       setCargando(false);
     });
